@@ -11,6 +11,29 @@ import tempfile
 SERVICE = "gold-monitor"
 
 
+def diagnose_image(base, config, services, image):
+    # Compare with the running project without exposing its directory or environment.
+    label = '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}'
+    current = subprocess.run(
+        ["docker", "--config", config, "inspect", "--type", "container", "--format", label, SERVICE],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+    directory = os.fsdecode(current.stdout).strip()
+    if current.returncode == 0 and os.path.isabs(directory):
+        if Path(directory).resolve() != base.resolve():
+            sys.exit("DEPLOY_SERVER_PATH differs from the running gold-monitor Compose directory. "
+                     "Check the repository secret and the target compose.yml.")
+        print("DEPLOY_SERVER_PATH matches the running gold-monitor Compose directory.", flush=True)
+    if SERVICE not in services:
+        sys.exit("The device compose.yml has no gold-monitor service. Check DEPLOY_SERVER_PATH and services.")
+    repository = image.rsplit(":", 1)[0]
+    actual = services[SERVICE].get("image") or ""
+    if not actual.startswith(repository + ":"):
+        sys.exit("The gold-monitor image repository in compose.yml must be " + repository + ".")
+    sys.exit("The gold-monitor tag did not resolve to this commit. Use " + repository +
+             ":${IMAGE_TAG} in the device compose.yml.")
+
+
 def with_tag(data, tag):
     # Edit bytes in place within the text so comments, line endings and secrets survive.
     key = rb"(?m)^(?:\xef\xbb\xbf)?[ \t]*(?:export[ \t]+)?IMAGE_TAG[ \t]*[=:]"
@@ -57,9 +80,8 @@ def deploy(base, config, image):
             "docker", "--config", config, "compose", "-p", SERVICE, "-f", "compose.yml",
             "--env-file", str(candidate),
         ]
-        # An inherited shell variable would otherwise override the device's settings.
-        variables = os.environ.copy()
-        variables.pop("IMAGE_TAG", None)
+        # Use the release SHA for interpolation even when Compose also loads the old .env.
+        variables = dict(os.environ, IMAGE_TAG=tag)
 
         def run(*args, **kwargs):
             return subprocess.run(compose + list(args), cwd=str(base), env=variables, check=True, **kwargs)
@@ -69,10 +91,9 @@ def deploy(base, config, image):
             result = run("config", "--format", "json", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except subprocess.CalledProcessError:
             sys.exit("Invalid device configuration. Check docker compose config locally with IMAGE_TAG set.")
-        service = json.loads(result.stdout)["services"].get(SERVICE, {})
-        if service.get("image") != image:
-            sys.exit("Set services." + SERVICE + ".image in compose.yml to " +
-                     image.rsplit(":", 1)[0] + ":${IMAGE_TAG} before deploying.")
+        services = json.loads(result.stdout)["services"]
+        if services.get(SERVICE, {}).get("image") != image:
+            diagnose_image(base, config, services, image)
 
         def check_config():
             if (env.is_symlink() or env.stat().st_ctime_ns != metadata.st_ctime_ns
