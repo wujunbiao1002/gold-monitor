@@ -4,6 +4,20 @@
 
 [配置模板](.env.example) · [自动部署与迁移](deploy/README.md) · [隐私与安全](SECURITY.md) · [Apache-2.0](LICENSE)
 
+## 运行效果
+
+在桌面小窗中点击「国际」或「建行」切换行情。两页都显示当日、近 5 分钟和近 15 分钟的涨跌幅与涨跌额。
+
+| 建行积存金（元/克） | 国际现货金（美元/盎司） |
+| :---: | :---: |
+| ![建行小窗显示积存金买入价、卖出价和三个时段的涨跌](docs/assets/ccb-widget.png) | ![国际金价小窗显示 ICE 报价和三个时段的涨跌](docs/assets/international-widget.png) |
+
+开启[飞书通知](#配置飞书)后，报价过期时会收到延迟提醒，系统暂停用旧报价判断涨跌。价格达到设定阈值时，提醒卡片会列出触发原因和参考报价。
+
+| 建行报价延迟 | 国际金价上涨 |
+| :---: | :---: |
+| <img src="docs/assets/feishu-quote-delay.jpg" width="320" alt="飞书提示建行报价延迟约 28 分钟，暂停使用旧报价预警"> | <img src="docs/assets/feishu-price-alert.jpg" width="320" alt="飞书提示国际金价较上次提醒上涨 1.00%，并附建行买卖价"> |
+
 ## 快速开始
 
 安装 Python 3.10 或更高版本、`curl` 和 Git。桌面小窗需要 Tk 与图形桌面。容器使用 Python 3.12。首次使用先克隆仓库。
