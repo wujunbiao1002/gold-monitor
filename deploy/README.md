@@ -23,16 +23,25 @@ SQLITE_PATH=data/gold_monitor.db
 LOG_PATH=logs/gold-monitor.log
 ```
 
-| 新仓库的 Actions Secret | 内容 |
-| --- | --- |
-| `DEPLOY_SERVER_HOST` | SSH 主机名或地址 |
-| `DEPLOY_SERVER_PORT` | 可选，默认 22 |
-| `DEPLOY_SERVER_USER` | SSH 部署用户 |
-| `DEPLOY_SERVER_SSH_SECRET_KEY` | 专用部署私钥，包含首尾行和换行 |
-| `DEPLOY_SERVER_KNOWN_HOSTS` | 必须设置已通过可信渠道核实的 OpenSSH known_hosts 条目，非标准端口使用 `[host]:port` |
-| `DEPLOY_SERVER_PATH` | 首次安装必填，已有同名 Compose 容器可自动识别。服务目录的绝对路径，使用字母、数字、点、下划线、短横线和斜杠 |
+在新仓库 Settings → Secrets and variables → Actions 中配置下表。主机、端口、用户名可以继续使用已有的 Repository variables。若同名 Secret 和 Variable 都存在，优先使用 Secret。
 
-以上配置位于仓库 Settings → Secrets and variables → Actions → Secrets。主机信息使用 Secrets。为兼容现有配置，已核实的主机公钥也支持同名 Variable，优先使用 Secret。若缺少 `DEPLOY_SERVER_KNOWN_HOSTS`，工作流将在建立 SSH 连接前停止。非标准端口的主机名和端口必须与部署目标一致。运行时 `.env` 不上传到 GitHub。镜像读写使用工作流自带的 `GITHUB_TOKEN`，需要允许 `packages: write`。
+| 配置项 | GitHub 存放位置 | 内容 |
+| --- | --- | --- |
+| `DEPLOY_SERVER_HOST` | Variables 或 Secrets | SSH 主机名或地址，省略协议和端口 |
+| `DEPLOY_SERVER_PORT` | Variables 或 Secrets | 可选，默认 22 |
+| `DEPLOY_SERVER_USER` | Variables 或 Secrets | SSH 部署用户 |
+| `DEPLOY_SERVER_SSH_SECRET_KEY` | Secrets | 专用部署私钥，包含首尾行和换行 |
+| `DEPLOY_SERVER_KNOWN_HOSTS` | 推荐 Secrets，兼容同名 Variable | 已核实的 OpenSSH known_hosts 条目 |
+| `DEPLOY_SERVER_PATH` | Secrets | 首次安装必填，已有同名 Compose 容器可自动识别。服务目录的绝对路径，使用字母、数字、点、下划线、短横线和斜杠 |
+
+**服务器身份校验**。通过可信的服务器控制台读取 SSH 主机公钥，例如 `/etc/ssh/ssh_host_ed25519_key.pub`。使用其中的公钥类型与公钥内容，将下面的示例替换成实际信息后填入 `DEPLOY_SERVER_KNOWN_HOSTS`。只填写对应端口的一行，主机要与 `DEPLOY_SERVER_HOST` 一致。
+
+```text
+host.example.org ssh-ed25519 <主机公钥内容>
+[host.example.org]:2222 ssh-ed25519 <主机公钥内容>
+```
+
+第一行适用于默认端口 22，第二行适用于自定义端口 2222。缺少主机公钥或校验失败时，SSH 更新会停止。仓库 Variables 可以被其他工作流引用，需保密的主机信息请放在 Secrets。当前工作流通过 [可复用部署任务](../.github/workflows/deploy.yml) 的 Secrets 接口传入 SSH 配置，部署任务仅申请仓库与镜像读取权限。运行时 `.env` 保存在服务器。发布镜像的任务使用内置 `GITHUB_TOKEN`，需要允许 `packages: write`。
 
 ## 验证与回退
 

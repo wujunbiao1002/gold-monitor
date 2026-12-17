@@ -14,10 +14,15 @@ on:
       - 'deploy/*.yml'
       - 'deploy/*.sh'
       - '.github/workflows/gold-monitor.yml'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: gold-monitor-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -45,9 +50,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-    concurrency:
-      group: deploy-gold-monitor
-      cancel-in-progress: false
+    outputs:
+      image: ${{ steps.registry.outputs.image }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -88,15 +92,21 @@ jobs:
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:latest"
           echo "image=$IMAGE:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - name: Update the service over SSH
-        if: steps.target.outputs.image != ''
-        env:
-          DEPLOY_IMAGE: ${{ steps.registry.outputs.image }}
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEPLOY_SERVER_HOST: ${{ secrets.DEPLOY_SERVER_HOST }}
-          DEPLOY_SERVER_PORT: ${{ secrets.DEPLOY_SERVER_PORT || '22' }}
-          DEPLOY_SERVER_USER: ${{ secrets.DEPLOY_SERVER_USER }}
-          DEPLOY_SERVER_PATH: ${{ secrets.DEPLOY_SERVER_PATH }}
-          DEPLOY_SERVER_SSH_SECRET_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY }}
-          DEPLOY_SERVER_KNOWN_HOSTS: ${{ secrets.DEPLOY_SERVER_KNOWN_HOSTS || vars.DEPLOY_SERVER_KNOWN_HOSTS }}
-        run: bash deploy/deploy.sh
+
+  deploy:
+    needs: release
+    if: needs.release.outputs.image != '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      image: ${{ needs.release.outputs.image }}
+    # Pass repository variables through the called workflow's secrets boundary.
+    secrets:
+      DEPLOY_SERVER_HOST: ${{ secrets.DEPLOY_SERVER_HOST || vars.DEPLOY_SERVER_HOST }}
+      DEPLOY_SERVER_PORT: ${{ secrets.DEPLOY_SERVER_PORT || vars.DEPLOY_SERVER_PORT || '22' }}
+      DEPLOY_SERVER_USER: ${{ secrets.DEPLOY_SERVER_USER || vars.DEPLOY_SERVER_USER }}
+      DEPLOY_SERVER_PATH: ${{ secrets.DEPLOY_SERVER_PATH }}
+      DEPLOY_SERVER_SSH_SECRET_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY }}
+      DEPLOY_SERVER_KNOWN_HOSTS: ${{ secrets.DEPLOY_SERVER_KNOWN_HOSTS || vars.DEPLOY_SERVER_KNOWN_HOSTS }}

@@ -1,0 +1,44 @@
+name: Deploy the verified gold-monitor image
+on:
+  workflow_call:
+    inputs:
+      image:
+        required: true
+        type: string
+    secrets:
+      DEPLOY_SERVER_HOST:
+        required: true
+      DEPLOY_SERVER_PORT:
+        required: false
+      DEPLOY_SERVER_USER:
+        required: true
+      DEPLOY_SERVER_PATH:
+        required: false
+      DEPLOY_SERVER_SSH_SECRET_KEY:
+        required: true
+      DEPLOY_SERVER_KNOWN_HOSTS:
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Update the service over SSH
+        env:
+          DEPLOY_IMAGE: ${{ inputs.image }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_SERVER_HOST: ${{ secrets.DEPLOY_SERVER_HOST }}
+          DEPLOY_SERVER_PORT: ${{ secrets.DEPLOY_SERVER_PORT }}
+          DEPLOY_SERVER_USER: ${{ secrets.DEPLOY_SERVER_USER }}
+          DEPLOY_SERVER_PATH: ${{ secrets.DEPLOY_SERVER_PATH }}
+          DEPLOY_SERVER_SSH_SECRET_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY }}
+          DEPLOY_SERVER_KNOWN_HOSTS: ${{ secrets.DEPLOY_SERVER_KNOWN_HOSTS }}
+        run: bash deploy/deploy.sh
