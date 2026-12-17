@@ -31,10 +31,12 @@ LOG_PATH=logs/gold-monitor.log
 | `DEPLOY_SERVER_PORT` | Variables 或 Secrets | 可选，默认 22 |
 | `DEPLOY_SERVER_USER` | Variables 或 Secrets | SSH 部署用户 |
 | `DEPLOY_SERVER_SSH_SECRET_KEY` | Secrets | 专用部署私钥，包含首尾行和换行 |
-| `DEPLOY_SERVER_KNOWN_HOSTS` | 推荐 Secrets，兼容同名 Variable | 已核实的 OpenSSH known_hosts 条目 |
+| `DEPLOY_SERVER_KNOWN_HOSTS` | 推荐 Secrets，兼容同名 Variable | 已核实的服务器主机公钥（.pub）或 OpenSSH known_hosts 条目 |
 | `DEPLOY_SERVER_PATH` | Secrets | 首次安装必填，已有同名 Compose 容器可自动识别。服务目录的绝对路径，使用字母、数字、点、下划线、短横线和斜杠 |
 
-**服务器身份校验**。通过可信的服务器控制台读取 SSH 主机公钥，例如 `/etc/ssh/ssh_host_ed25519_key.pub`。使用其中的公钥类型与公钥内容，将下面的示例替换成实际信息后填入 `DEPLOY_SERVER_KNOWN_HOSTS`。只填写对应端口的一行，主机要与 `DEPLOY_SERVER_HOST` 一致。
+通过可信的服务器控制台读取 `/etc/ssh/ssh_host_ed25519_key.pub`，将以 `ssh-ed25519` 开头的完整一行直接粘贴到 `DEPLOY_SERVER_KNOWN_HOSTS`。工作流会用 `DEPLOY_SERVER_HOST` 和 `DEPLOY_SERVER_PORT` 补齐地址，忽略行末注释。请使用服务器主机公钥，保管好服务器私钥。
+
+如果已有完整的 known_hosts 条目，也可原样填写与目标主机和端口匹配的那一行。
 
 ```text
 host.example.org ssh-ed25519 <主机公钥内容>

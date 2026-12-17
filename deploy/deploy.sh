@@ -25,6 +25,7 @@ invalid_setting() {
 [[ -n ${DEPLOY_SERVER_SSH_SECRET_KEY:-} ]] || invalid_setting DEPLOY_SERVER_SSH_SECRET_KEY
 [[ -n ${DEPLOY_SERVER_KNOWN_HOSTS:-} ]] || invalid_setting DEPLOY_SERVER_KNOWN_HOSTS
 (( invalid == 0 )) || exit 1
+port=$((10#$port))
 [[ $DEPLOY_IMAGE =~ ^ghcr.io/[a-z0-9._-]+/[a-z0-9._-]+(/runtime)?:[0-9a-f]{40}$ &&
    $GITHUB_ACTOR =~ ^[a-zA-Z0-9_-]+(\[bot\])?$ && -n $REGISTRY_TOKEN ]]
 
@@ -44,13 +45,33 @@ cleanup() {
 }
 trap cleanup EXIT
 printf '%s\n' "$DEPLOY_SERVER_SSH_SECRET_KEY" | tr -d '\r' > "$local_dir/key"
-printf '%s\n' "$DEPLOY_SERVER_KNOWN_HOSTS" | tr -d '\r' > "$local_dir/known_hosts"
+# A raw server .pub line has no host field. Keep existing known_hosts entries intact.
+target_host=$DEPLOY_SERVER_HOST
+if [[ $port != 22 ]]; then
+  target_host="[$DEPLOY_SERVER_HOST]:$port"
+fi
+printf '%s\n' "$DEPLOY_SERVER_KNOWN_HOSTS" | tr -d '\r' | awk -v target="$target_host" '
+  $1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/ {
+    print target, $1, $2
+    next
+  }
+  { print }
+' > "$local_dir/known_hosts"
+if ! ssh-keygen -F "$target_host" -f "$local_dir/known_hosts" >/dev/null 2>&1; then
+  echo '::error::DEPLOY_SERVER_KNOWN_HOSTS must contain a server public key or an entry matching the SSH host and port.' >&2
+  exit 1
+fi
 unset DEPLOY_SERVER_SSH_SECRET_KEY
 
 if [[ -z $base ]]; then
   # An existing service can supply its directory without publishing the server layout.
   base=$(remote "sudo -n docker inspect --format '{{ if eq (index .Config.Labels \"com.docker.compose.project\") \"gold-monitor\" }}{{ index .Config.Labels \"com.docker.compose.project.working_dir\" }}{{ end }}' gold-monitor") || {
-    echo '::error::Set DEPLOY_SERVER_PATH when installing for the first time.' >&2
+    status=$?
+    if [[ $status == 255 ]]; then
+      echo '::error::SSH connection failed. Check the pinned server key, port and login credentials.' >&2
+    else
+      echo '::error::Cannot inspect the current container. Check sudo and Docker, or set DEPLOY_SERVER_PATH for the first installation.' >&2
+    fi
     exit 1
   }
 fi
