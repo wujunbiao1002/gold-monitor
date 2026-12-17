@@ -7,7 +7,7 @@
 ## 接管现有服务
 
 1. 确认原流水线已停止发布这个服务，检查现用镜像标签、Compose 项目名、数据挂载和环境文件。备份配置与数据库，记录可回退的 SHA。
-2. 若原有项目名和服务名均为 `gold-monitor`，可省略 `DEPLOY_SERVER_PATH`，脚本会从现有容器的 Compose 标签读取原工作目录，继续使用该目录里的 `.env`、`data/`、`logs/`。同一 Compose 项目可直接更新。旧实例若由脚本、systemd 或其他 Compose 项目管理，请先停掉旧实例，确认不会自动重启，再交给新项目，避免双发通知。切勿同时启动两个实例写同一 SQLite 文件。
+2. 将 `DEPLOY_SERVER_PATH` 设为原服务目录的绝对路径，工作流会使用该目录下的 `.env`、`data/`、`logs/` 和 `compose.yml`。只有两处都未配置时，脚本才从现有同名 Compose 容器的标签读取工作目录。旧实例若由脚本、systemd 或其他 Compose 项目管理，请先停掉旧实例，确认不会自动重启，再交给新项目，避免双发通知。切勿同时启动两个实例写同一 SQLite 文件。
 3. 若需要移动数据，停止服务后复制整个 `data/` 目录，包括可能存在的 SQLite WAL 和 SHM 文件。确认权限及 `SQLITE_PATH` 指向原数据库，保留历史报价、上次成功通知的基准与冷却状态。
 4. 在新仓库单独设置下表的 Secrets。若无法发布镜像，检查 `runtime` 包设置中的 **Manage Actions access**，确认当前仓库有写权限。先验证新仓库能发布和拉取，再移除不再需要的旧授权。保留旧版本镜像供回退。
 
@@ -23,7 +23,7 @@ SQLITE_PATH=data/gold_monitor.db
 LOG_PATH=logs/gold-monitor.log
 ```
 
-在新仓库 Settings → Secrets and variables → Actions 中配置下表。主机、端口、用户名可以继续使用已有的 Repository variables。若同名 Secret 和 Variable 都存在，优先使用 Secret。
+在新仓库 Settings → Secrets and variables → Actions 中配置下表。主机、端口、用户名和部署目录均可任选 Repository secrets 或 Repository variables 其中一处填写。两处都有非空值时优先使用 Secret。
 
 | 配置项 | GitHub 存放位置 | 内容 |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ LOG_PATH=logs/gold-monitor.log
 | `DEPLOY_SERVER_USER` | Variables 或 Secrets | SSH 部署用户 |
 | `DEPLOY_SERVER_SSH_SECRET_KEY` | Secrets | 专用部署私钥，包含首尾行和换行 |
 | `DEPLOY_SERVER_KNOWN_HOSTS` | 推荐 Secrets，兼容同名 Variable | 已核实的服务器主机公钥（.pub）或 OpenSSH known_hosts 条目 |
-| `DEPLOY_SERVER_PATH` | Secrets | 首次安装必填，已有同名 Compose 容器可自动识别。服务目录的绝对路径，使用字母、数字、点、下划线、短横线和斜杠 |
+| `DEPLOY_SERVER_PATH` | Secrets 或 Variables | 首次安装必填。填写包含 `.env` 的服务目录绝对路径，可用字母、数字、点、下划线、短横线和斜杠。配置的路径无效或 `.env` 不可读时停止部署 |
 
 通过可信的服务器控制台读取 `/etc/ssh/ssh_host_ed25519_key.pub`，将以 `ssh-ed25519` 开头的完整一行直接粘贴到 `DEPLOY_SERVER_KNOWN_HOSTS`。工作流会用 `DEPLOY_SERVER_HOST` 和 `DEPLOY_SERVER_PORT` 补齐地址，忽略行末注释。请使用服务器主机公钥，保管好服务器私钥。
 

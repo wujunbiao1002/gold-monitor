@@ -63,8 +63,9 @@ if ! ssh-keygen -F "$target_host" -f "$local_dir/known_hosts" >/dev/null 2>&1; t
 fi
 unset DEPLOY_SERVER_SSH_SECRET_KEY
 
-if [[ -z $base ]]; then
+if [[ -z ${DEPLOY_SERVER_PATH:-} ]]; then
   # An existing service can supply its directory without publishing the server layout.
+  echo 'Using the existing Compose working directory'
   base=$(remote "sudo -n docker inspect --format '{{ if eq (index .Config.Labels \"com.docker.compose.project\") \"gold-monitor\" }}{{ index .Config.Labels \"com.docker.compose.project.working_dir\" }}{{ end }}' gold-monitor") || {
     status=$?
     if [[ $status == 255 ]]; then
@@ -74,6 +75,8 @@ if [[ -z $base ]]; then
     fi
     exit 1
   }
+else
+  echo 'Using the directory configured by DEPLOY_SERVER_PATH'
 fi
 [[ $base =~ ^(/[a-zA-Z0-9_.-]+)+$ && $base/ != */../* && $base/ != */./* ]] || {
   echo '::error::Invalid DEPLOY_SERVER_PATH. Use an absolute service directory.' >&2
