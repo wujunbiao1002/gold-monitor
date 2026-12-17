@@ -23,10 +23,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
           cache: pip
@@ -49,7 +49,7 @@ jobs:
       group: deploy-gold-monitor
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Detect configured deployment
@@ -62,7 +62,20 @@ jobs:
           else
             echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build and publish the release image
+      - name: Build and verify the runtime image
+        if: steps.target.outputs.image != ''
+        env:
+          IMAGE: ${{ steps.target.outputs.image }}
+        run: |
+          set -euo pipefail
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:$GITHUB_SHA" .
+          docker run --rm --network none "$IMAGE:$GITHUB_SHA" python -c \
+            'from pathlib import Path; import app.main; assert Path("app/openssl_legacy.cnf").is_file() and not Path(".env").exists()'
+      - name: Publish the verified image to GHCR
+        id: registry
         if: steps.target.outputs.image != ''
         env:
           IMAGE: ${{ steps.target.outputs.image }}
@@ -71,19 +84,29 @@ jobs:
           set -euo pipefail
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
-          docker buildx build --push \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$IMAGE:$GITHUB_SHA" --tag "$IMAGE:latest" .
+          source="$IMAGE:$GITHUB_SHA"
+          if ! docker push "$source" 2>&1 | tee "$RUNNER_TEMP/push.log"; then
+            if ! grep -Eiq 'denied|permission|forbidden|403' "$RUNNER_TEMP/push.log"; then
+              echo "::error::Cannot publish the image to GHCR."
+              exit 1
+            fi
+            echo "::warning::The existing GHCR package denied access. Publishing to the standalone runtime package."
+            IMAGE="$IMAGE/runtime"
+            docker tag "$source" "$IMAGE:$GITHUB_SHA"
+            docker push "$IMAGE:$GITHUB_SHA"
+          fi
+          docker tag "$source" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          echo "image=$IMAGE:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Update the service over SSH
         if: steps.target.outputs.image != ''
         env:
-          DEPLOY_IMAGE: ${{ steps.target.outputs.image }}:${{ github.sha }}
+          DEPLOY_IMAGE: ${{ steps.registry.outputs.image }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOY_SERVER_HOST: ${{ secrets.DEPLOY_SERVER_HOST }}
           DEPLOY_SERVER_PORT: ${{ secrets.DEPLOY_SERVER_PORT || '22' }}
           DEPLOY_SERVER_USER: ${{ secrets.DEPLOY_SERVER_USER }}
           DEPLOY_SERVER_PATH: ${{ secrets.DEPLOY_SERVER_PATH }}
           DEPLOY_SERVER_SSH_SECRET_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY }}
-          DEPLOY_SERVER_KNOWN_HOSTS: ${{ secrets.DEPLOY_SERVER_KNOWN_HOSTS }}
+          DEPLOY_SERVER_KNOWN_HOSTS: ${{ secrets.DEPLOY_SERVER_KNOWN_HOSTS || vars.DEPLOY_SERVER_KNOWN_HOSTS }}
         run: bash deploy/deploy.sh
