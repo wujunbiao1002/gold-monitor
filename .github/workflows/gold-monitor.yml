@@ -1,0 +1,89 @@
+name: Test and deploy gold-monitor
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'tests/**'
+      - 'requirements.txt'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.env.example'
+      - 'deploy/*.yml'
+      - 'deploy/*.sh'
+      - '.github/workflows/gold-monitor.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Validate scripts and Compose with the public template
+        run: |
+          for script in run.sh stop.sh deploy/deploy.sh; do bash -n "$script"; done
+          cp .env.example .env
+          docker compose --project-directory . -f deploy/gold-monitor.compose.yml config --quiet
+
+  release:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: deploy-gold-monitor
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Detect configured deployment
+        id: target
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY }}
+        run: |
+          if [[ -z $DEPLOY_KEY ]]; then
+            echo "::notice::Deployment key is not configured. Skipping publishing and SSH deployment."
+          else
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and publish the release image
+        if: steps.target.outputs.image != ''
+        env:
+          IMAGE: ${{ steps.target.outputs.image }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker buildx build --push \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:$GITHUB_SHA" --tag "$IMAGE:latest" .
+      - name: Update the service over SSH
+        if: steps.target.outputs.image != ''
+        env:
+          DEPLOY_IMAGE: ${{ steps.target.outputs.image }}:${{ github.sha }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_SERVER_HOST: ${{ secrets.DEPLOY_SERVER_HOST }}
+          DEPLOY_SERVER_PORT: ${{ secrets.DEPLOY_SERVER_PORT || '22' }}
+          DEPLOY_SERVER_USER: ${{ secrets.DEPLOY_SERVER_USER }}
+          DEPLOY_SERVER_PATH: ${{ secrets.DEPLOY_SERVER_PATH }}
+          DEPLOY_SERVER_SSH_SECRET_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY }}
+          DEPLOY_SERVER_KNOWN_HOSTS: ${{ secrets.DEPLOY_SERVER_KNOWN_HOSTS }}
+        run: bash deploy/deploy.sh

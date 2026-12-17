@@ -1,0 +1,11 @@
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_sect
+
+[ssl_sect]
+system_default = system_default_sect
+
+[system_default_sect]
+# 建行报价源仍要求旧式 TLS 重协商；仅传给采集 Curl 子进程。
+Options = UnsafeLegacyRenegotiation

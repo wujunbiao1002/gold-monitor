@@ -1,0 +1,9 @@
+# Only application sources and build inputs belong in the image.
+**
+!Dockerfile
+!requirements.txt
+!LICENSE
+!app/*.py
+!app/models/*.py
+!app/services/*.py
+!app/openssl_legacy.cnf
