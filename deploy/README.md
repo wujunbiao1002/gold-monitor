@@ -2,14 +2,14 @@
 
 [GitHub Actions](../.github/workflows/gold-monitor.yml) 先运行测试和配置检查。拉取请求只执行检查。推送应用、测试、依赖、容器或部署配置到 `main` 时自动运行，也可在 Actions 中选择 **Test and deploy gold-monitor**，从 `main` 手动运行。仅修改 Markdown 文档不会发布。
 
-工作流从仓库根目录构建镜像，使用 `ghcr.io/<owner>/<repo>/runtime:<提交 SHA>` 和 `:latest` 两个标签。部署按 SHA 拉取。使用独立的 `runtime` 包，避免依赖原镜像包的权限。服务器清单固定到该次发布的 SHA。没有设置部署私钥时跳过镜像发布和 SSH 步骤，适合只需本地使用的副本。
+工作流从仓库根目录构建镜像，发布到 `ghcr.io/<owner>/gold-monitor`，同时推送提交 SHA 和 `latest` 两个标签。服务器按 SHA 拉取镜像，并将该版本保存到部署清单。未设置部署私钥时，工作流只执行检查。
 
 ## 接管现有服务
 
 1. 确认原流水线已停止发布这个服务，检查现用镜像标签、Compose 项目名、数据挂载和环境文件。备份配置与数据库，记录可回退的 SHA。
 2. 将 `DEPLOY_SERVER_PATH` 设为原服务目录的绝对路径，工作流会使用该目录下的 `.env`、`data/`、`logs/` 和 `compose.yml`。只有两处都未配置时，脚本才从现有同名 Compose 容器的标签读取工作目录。旧实例若由脚本、systemd 或其他 Compose 项目管理，请先停掉旧实例，确认不会自动重启，再交给新项目，避免双发通知。切勿同时启动两个实例写同一 SQLite 文件。
 3. 若需要移动数据，停止服务后复制整个 `data/` 目录，包括可能存在的 SQLite WAL 和 SHM 文件。确认权限及 `SQLITE_PATH` 指向原数据库，保留历史报价、上次成功通知的基准与冷却状态。
-4. 在新仓库按下表配置部署参数。若无法发布镜像，检查 `runtime` 包设置中的 **Manage Actions access**，确认当前仓库有写权限。先验证新仓库能发布和拉取，再移除不再需要的旧授权。保留旧版本镜像供回退。
+4. 在新仓库按下表配置部署参数。如果已有同名镜像包，检查 `gold-monitor` 包设置中的 **Manage Actions access**，确认当前仓库有写权限。先验证新仓库能发布和拉取，再移除不再需要的旧授权。保留旧版本镜像供回退。
 
 ## 首次安装
 
@@ -57,9 +57,9 @@ docker logs --tail 50 gold-monitor
 如果部署失败，检查 Actions 失败步骤和当前容器状态。更新已启动但健康检查失败时需要手动回退。在服务器的服务目录中执行以下命令，替换镜像所有者和 SHA。如需回退到迁移前的镜像，使用旧包名和迁移前记录的 SHA。私有包需先具备读取权限。
 
 ```bash
-export DEPLOY_IMAGE='ghcr.io/<owner>/gold-monitor/runtime:<sha>'
+export DEPLOY_IMAGE='ghcr.io/<owner>/gold-monitor:<sha>'
 docker compose -p gold-monitor -f compose.yml pull gold-monitor
 docker compose -p gold-monitor -f compose.yml up -d --no-deps --wait gold-monitor
 ```
 
-首次部署失败且尚无 `compose.yml` 时，可将本仓库的清单复制到服务目录并命名为 `compose.yml`。更新配置后如需重建，指定已验证的 SHA 再执行 `up`，自动部署生成的清单默认固定到上次部署的 SHA，直接下载的仓库模板默认使用独立包的 `latest`。回退镜像前确认数据格式兼容。
+首次部署失败且尚无 `compose.yml` 时，可将本仓库的清单复制到服务目录并命名为 `compose.yml`。更新配置后如需重建，指定已验证的 SHA 再执行 `up`，自动部署生成的清单默认固定到上次部署的 SHA，直接下载的仓库模板默认使用 `gold-monitor:latest`。回退镜像前确认数据格式兼容。

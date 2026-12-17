@@ -64,7 +64,7 @@ jobs:
           if [[ "$HAS_DEPLOY_KEY" != 'true' ]]; then
             echo "::notice::Deployment key is not configured. Skipping publishing and SSH deployment."
           else
-            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/runtime" >> "$GITHUB_OUTPUT"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/gold-monitor" >> "$GITHUB_OUTPUT"
           fi
       - name: Build and verify the runtime image
         if: steps.target.outputs.image != ''
