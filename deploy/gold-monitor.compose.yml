@@ -1,11 +1,12 @@
 services:
   gold-monitor:
-    image: ${DEPLOY_IMAGE:-ghcr.io/wujunbiao1002/gold-monitor:latest}
+    image: ghcr.io/wujunbiao1002/gold-monitor:${IMAGE_TAG:?IMAGE_TAG is required}
     container_name: gold-monitor
     restart: always
     env_file:
       - ./.env
     environment:
+      IMAGE_TAG: "${IMAGE_TAG}"
       DESKTOP_WIDGET_ENABLED: "false"
     volumes:
       - ./data:/app/data

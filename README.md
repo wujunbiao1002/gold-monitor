@@ -106,15 +106,17 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-本地用 Docker 运行时，先按上文准备 `.env`，再用以下命令构建和启动。Compose 使用项目根目录下的 `.env`、`data/` 和 `logs/`，容器关闭桌面窗口，无需映射端口。
+本地用 Docker 运行时，先按上文准备 `.env`，再在 Bash 中构建和启动。Compose 使用项目根目录下的 `.env`、`data/` 和 `logs/`，容器关闭桌面窗口，无需映射端口。
 
 ```bash
-docker build -t gold-monitor:local .
-DEPLOY_IMAGE=gold-monitor:local docker compose --project-directory . -f deploy/gold-monitor.compose.yml up -d --wait
+docker build -t ghcr.io/wujunbiao1002/gold-monitor:local .
+IMAGE_TAG=local docker compose --project-directory . -f deploy/gold-monitor.compose.yml up -d --wait
 docker logs --tail 50 gold-monitor
 ```
 
-停止容器可执行 `docker compose --project-directory . -f deploy/gold-monitor.compose.yml down`。生产发布使用独立的 GitHub Actions、GHCR 和 SSH，详见 [部署与数据迁移](deploy/README.md)。
+停止本地容器可执行 `IMAGE_TAG=local docker compose --project-directory . -f deploy/gold-monitor.compose.yml down`。
+
+生产环境在设备上维护 `compose.yml` 和 `.env`。已有部署需先将 `gold-monitor` 的 `image` 改为引用 `IMAGE_TAG`。GitHub Actions 通过 SSH 更新服务，健康检查通过后只更新 `.env` 中的 `IMAGE_TAG`。详见 [部署与数据迁移](deploy/README.md)。
 
 ## 日志
 

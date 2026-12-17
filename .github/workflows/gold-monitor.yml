@@ -11,7 +11,7 @@ on:
       - 'Dockerfile'
       - '.dockerignore'
       - '.env.example'
-      - 'deploy/*.yml'
+      - 'deploy/update_service.py'
       - 'deploy/*.sh'
       - '.github/workflows/gold-monitor.yml'
       - '.github/workflows/deploy.yml'
@@ -41,7 +41,7 @@ jobs:
         run: |
           for script in run.sh stop.sh deploy/deploy.sh; do bash -n "$script"; done
           cp .env.example .env
-          docker compose --project-directory . -f deploy/gold-monitor.compose.yml config --quiet
+          IMAGE_TAG="$GITHUB_SHA" docker compose --project-directory . -f deploy/gold-monitor.compose.yml config --quiet
 
   release:
     needs: test

@@ -1,8 +1,22 @@
 # 独立部署 Gold Monitor
 
-[GitHub Actions](../.github/workflows/gold-monitor.yml) 先运行测试和配置检查。拉取请求只执行检查。推送应用、测试、依赖、容器或部署配置到 `main` 时自动运行，也可在 Actions 中选择 **Test and deploy gold-monitor**，从 `main` 手动运行。仅修改 Markdown 文档不会发布。
+[GitHub Actions](../.github/workflows/gold-monitor.yml) 先运行测试和配置检查。拉取请求只执行检查。推送应用、测试、依赖、镜像构建文件、部署脚本或工作流到 `main` 时自动运行，也可在 Actions 中选择 **Test and deploy gold-monitor**，从 `main` 手动运行。仅修改 Markdown 文档或 [Compose 模板](gold-monitor.compose.yml) 不会发布。
 
-工作流从仓库根目录构建镜像，发布到 `ghcr.io/<owner>/gold-monitor`，同时推送提交 SHA 和 `latest` 两个标签。服务器按 SHA 拉取镜像，并将该版本保存到部署清单。未设置部署私钥时，工作流只执行检查。
+工作流从仓库根目录构建镜像，发布到 `ghcr.io/<owner>/gold-monitor`，同时推送提交 SHA 和 `latest` 两个标签。未设置部署私钥时，工作流只执行检查。
+
+## 设备上的 Compose 配置
+
+在服务目录自行维护 `compose.yml` 和 `.env`。自动部署要求两个文件都已存在。工作流通过 SSH 在设备上运行部署脚本，临时使用本次提交的完整 SHA 拉取并启动 `gold-monitor`。健康检查通过后只把这个 SHA 写入 `.env` 的 `IMAGE_TAG`，保留其他配置和原有 `compose.yml`。
+
+**已有部署请在下次发布前**用 `docker inspect --format '{{.Config.Image}}' gold-monitor` 记录当前镜像。备份配置后，在 `compose.yml` 的 `services.gold-monitor` 下修改 `image`。如果用 `env_file` 加载了 `.env`，请同时在原有的 `environment` 中加上下面的 `IMAGE_TAG`，保留桌面组件等其他设置，让容器内的版本号与本次镜像一致。若由其他 GitHub 账户或组织发布，将 `wujunbiao1002` 替换为实际包所有者的小写名称。
+
+```yaml
+image: ghcr.io/wujunbiao1002/gold-monitor:${IMAGE_TAG:?IMAGE_TAG is required}
+environment:
+  IMAGE_TAG: "${IMAGE_TAG}"
+```
+
+若要在下次自动发布前手动运行 Compose，在 `.env` 中写入 `IMAGE_TAG=<当前标签>`，只填冒号后的标签。首次自动部署可省略此项，部署成功后脚本会补上。之后手动重建时 Compose 会读取已保存的版本。
 
 ## 接管现有服务
 
@@ -13,9 +27,9 @@
 
 ## 首次安装
 
-服务器需要 Docker、支持 `up --wait` 的 Compose v2 或更高版本、SSH，以及可用 `sudo -n` 执行 [部署脚本](deploy.sh) 中命令的专用账户。服务只出站访问行情、飞书和镜像源，无需暴露应用端口。
+Linux 设备需要 Python 3.6 或更高版本（仅用标准库）、Docker、支持 `up --wait` 的 Compose v2 或更高版本、SSH，以及可用 `sudo -n` 执行[部署脚本](deploy.sh)中命令的专用账户，包括通过 `sudo -n python3` 执行[更新脚本](update_service.py)。`.env` 使用普通文件，避免在发布过程中同时编辑。服务只出站访问行情、飞书和镜像源，无需暴露应用端口。
 
-在服务器准备一个独立目录，例如 `/srv/gold-monitor`。在其中创建 `data/`、`logs/` 和仅授权用户可读的 `.env`。按 [配置模板](../.env.example) 填写，保留如下容器内路径。需要推送时在服务器本地配置飞书。
+在服务器准备一个独立目录，例如 `/srv/gold-monitor`。将 [Compose 模板](gold-monitor.compose.yml) 复制到这个目录并命名为 `compose.yml`，按需调整镜像所有者和挂载。创建同级的 `data/`、`logs/` 和仅授权用户可读的 `.env`。按 [配置模板](../.env.example) 填写，保留如下容器内路径。需要推送时在服务器本地配置飞书。
 
 ```dotenv
 DESKTOP_WIDGET_ENABLED=false
@@ -32,7 +46,7 @@ LOG_PATH=logs/gold-monitor.log
 | `DEPLOY_SERVER_USER` | Variables 或 Secrets | SSH 部署用户 |
 | `DEPLOY_SERVER_SSH_SECRET_KEY` | 推荐 Secrets，兼容同名 Variable | 完整的多行部署私钥，保留首尾行和换行。两处都为空时仅执行检查，跳过镜像发布和 SSH 部署 |
 | `DEPLOY_SERVER_KNOWN_HOSTS` | 推荐 Secrets，兼容同名 Variable | 已核实的服务器主机公钥（.pub）或 OpenSSH known_hosts 条目 |
-| `DEPLOY_SERVER_PATH` | Secrets 或 Variables | 首次安装必填。填写包含 `.env` 的服务目录绝对路径，可用字母、数字、点、下划线、短横线和斜杠。配置的路径无效或 `.env` 不可读时停止部署 |
+| `DEPLOY_SERVER_PATH` | Secrets 或 Variables | 首次安装必填。填写包含 `.env` 和 `compose.yml` 的服务目录绝对路径，可用字母、数字、点、下划线、短横线和斜杠。配置的路径无效或文件不可读时停止部署 |
 
 通过可信的服务器控制台读取 `/etc/ssh/ssh_host_ed25519_key.pub`，将以 `ssh-ed25519` 开头的完整一行直接粘贴到 `DEPLOY_SERVER_KNOWN_HOSTS`。工作流会用 `DEPLOY_SERVER_HOST` 和 `DEPLOY_SERVER_PORT` 补齐地址，忽略行末注释。请使用服务器主机公钥，保管好服务器私钥。
 
@@ -47,19 +61,18 @@ host.example.org ssh-ed25519 <主机公钥内容>
 
 ## 验证与回退
 
-部署脚本检查服务器 `.env`，上传 [Compose 清单](gold-monitor.compose.yml)，使用临时 Docker 登录目录，校验配置、拉取镜像并等待目标服务健康，再保存 `compose.yml`。服务名和项目名均为 `gold-monitor`。健康检查确认监控进程存在，实际报价与通知请结合监控时段和日志确认。
+部署脚本使用临时 Docker 登录目录，校验设备上的配置、拉取镜像并等待目标服务健康。服务名和项目名均为 `gold-monitor`。请在设备的 `compose.yml` 中保留模板的 `healthcheck`。健康检查确认监控进程存在，实际报价与通知请结合监控时段和日志确认。
 
 ```bash
 docker inspect --format '{{.Config.Image}} {{.State.Health.Status}}' gold-monitor
 docker logs --tail 50 gold-monitor
 ```
 
-如果部署失败，检查 Actions 失败步骤和当前容器状态。更新已启动但健康检查失败时需要手动回退。在服务器的服务目录中执行以下命令，替换镜像所有者和 SHA。如需回退到迁移前的镜像，使用旧包名和迁移前记录的 SHA。私有包需先具备读取权限。
+拉取、启动或健康检查失败时，`.env` 会保留原值，但容器可能已切换。检查 Actions 失败步骤和当前容器状态。需要回退时，确认数据格式与目标版本兼容，并将服务目录 `.env` 中的 `IMAGE_TAG` 设为已验证的旧 SHA。如果该值已是目标版本，直接在服务目录中执行以下命令即可。若回退到迁移前的旧包，还需在 `compose.yml` 中恢复旧包名。私有包需先具备读取权限。
 
 ```bash
-export DEPLOY_IMAGE='ghcr.io/<owner>/gold-monitor:<sha>'
+unset IMAGE_TAG
 docker compose -p gold-monitor -f compose.yml pull gold-monitor
 docker compose -p gold-monitor -f compose.yml up -d --no-deps --wait gold-monitor
+docker inspect --format '{{.Config.Image}} {{.State.Health.Status}}' gold-monitor
 ```
-
-首次部署失败且尚无 `compose.yml` 时，可将本仓库的清单复制到服务目录并命名为 `compose.yml`。更新配置后如需重建，指定已验证的 SHA 再执行 `up`，自动部署生成的清单默认固定到上次部署的 SHA，直接下载的仓库模板默认使用 `gold-monitor:latest`。回退镜像前确认数据格式兼容。

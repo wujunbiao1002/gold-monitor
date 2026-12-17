@@ -85,25 +85,8 @@ fi
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   printf '::add-mask::%s\n' "$base"
 fi
-remote "sudo -n test -r '$base/.env'" || {
-  echo '::error::The deployment account cannot read the service .env via sudo -n.' >&2
-  exit 1
-}
 remote_dir=$(remote 'sudo -n mktemp -d /tmp/gold-monitor.XXXXXXXX')
 [[ $remote_dir =~ ^/tmp/gold-monitor\.[[:alnum:]]{8}$ ]]
-stage="$remote_dir/compose.yml"
-# Pin the deployed SHA as the default for manual restarts.
-sed "s|ghcr.io/wujunbiao1002/gold-monitor:latest|$DEPLOY_IMAGE|" deploy/gold-monitor.compose.yml \
-  | remote "sudo -n tee '$stage' >/dev/null"
 printf '%s' "$REGISTRY_TOKEN" | remote "sudo -n docker --config '$remote_dir' login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
 unset REGISTRY_TOKEN
-
-# Resolve the env file and both bind mounts relative to the persistent directory.
-compose="sudo -n env DEPLOY_IMAGE='$DEPLOY_IMAGE' docker --config '$remote_dir' compose --project-directory '$base' -p gold-monitor -f '$stage'"
-echo "Validating Compose configuration"
-remote "$compose config --quiet" || { echo "::error::Cannot validate remote Compose configuration."; exit 1; }
-echo "Pulling verified image"
-remote "$compose pull gold-monitor" || { echo "::error::Cannot pull the release image on the server."; exit 1; }
-echo "Updating gold-monitor and waiting for process health"
-remote "$compose up -d --no-deps --wait --wait-timeout 120 gold-monitor" || { echo "::error::Service did not reach a healthy state."; exit 1; }
-remote "sudo -n install -m 600 '$stage' '$base/compose.yml'"
+remote "sudo -n python3 -I - '$base' '$remote_dir' '$DEPLOY_IMAGE'" < deploy/update_service.py
