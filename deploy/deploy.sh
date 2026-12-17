@@ -3,14 +3,28 @@
 set -euo pipefail
 umask 077
 
-base=${DEPLOY_SERVER_PATH%/}
-port=${DEPLOY_SERVER_PORT:-22}
-[[ $DEPLOY_SERVER_HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ &&
-   $DEPLOY_SERVER_USER =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ &&
-   $port =~ ^[0-9]{1,5}$ && -n $DEPLOY_SERVER_SSH_SECRET_KEY ]] || {
-  echo '::error::Missing or invalid SSH configuration. Check DEPLOY_SERVER_HOST, PORT, USER and SSH_SECRET_KEY.' >&2
-  exit 1
+# Normalize single-line settings pasted from Windows and report names only.
+trim() {
+  local value=$1
+  value="${value#"${value%%[![:space:]]*}"}"
+  printf '%s' "${value%"${value##*[![:space:]]}"}"
 }
+DEPLOY_SERVER_HOST=$(trim "${DEPLOY_SERVER_HOST:-}")
+DEPLOY_SERVER_USER=$(trim "${DEPLOY_SERVER_USER:-}")
+base=$(trim "${DEPLOY_SERVER_PATH:-}")
+base=${base%/}
+port=$(trim "${DEPLOY_SERVER_PORT:-22}")
+invalid=0
+invalid_setting() {
+  echo "::error::Missing or invalid Actions setting: $1" >&2
+  invalid=1
+}
+[[ $DEPLOY_SERVER_HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ ]] || invalid_setting DEPLOY_SERVER_HOST
+[[ $DEPLOY_SERVER_USER =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || invalid_setting DEPLOY_SERVER_USER
+[[ $port =~ ^[0-9]{1,5}$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )) || invalid_setting DEPLOY_SERVER_PORT
+[[ -n ${DEPLOY_SERVER_SSH_SECRET_KEY:-} ]] || invalid_setting DEPLOY_SERVER_SSH_SECRET_KEY
+[[ -n ${DEPLOY_SERVER_KNOWN_HOSTS:-} ]] || invalid_setting DEPLOY_SERVER_KNOWN_HOSTS
+(( invalid == 0 )) || exit 1
 [[ $DEPLOY_IMAGE =~ ^ghcr.io/[a-z0-9._-]+/[a-z0-9._-]+(/runtime)?:[0-9a-f]{40}$ &&
    $GITHUB_ACTOR =~ ^[a-zA-Z0-9_-]+(\[bot\])?$ && -n $REGISTRY_TOKEN ]]
 
@@ -30,10 +44,6 @@ cleanup() {
 }
 trap cleanup EXIT
 printf '%s\n' "$DEPLOY_SERVER_SSH_SECRET_KEY" | tr -d '\r' > "$local_dir/key"
-if [[ -z $DEPLOY_SERVER_KNOWN_HOSTS ]]; then
-  echo '::error::Set DEPLOY_SERVER_KNOWN_HOSTS to a verified host key before deployment.' >&2
-  exit 1
-fi
 printf '%s\n' "$DEPLOY_SERVER_KNOWN_HOSTS" | tr -d '\r' > "$local_dir/known_hosts"
 unset DEPLOY_SERVER_SSH_SECRET_KEY
 
@@ -59,7 +69,7 @@ remote_dir=$(remote 'sudo -n mktemp -d /tmp/gold-monitor.XXXXXXXX')
 [[ $remote_dir =~ ^/tmp/gold-monitor\.[[:alnum:]]{8}$ ]]
 stage="$remote_dir/compose.yml"
 # Preserve the verified image on a manual restart, including a different package.
-sed "s|ghcr.io/wujunbiao1002/gold-monitor:latest|$DEPLOY_IMAGE|" deploy/gold-monitor.compose.yml \
+sed "s|ghcr.io/wujunbiao1002/gold-monitor/runtime:latest|$DEPLOY_IMAGE|" deploy/gold-monitor.compose.yml \
   | remote "sudo -n tee '$stage' >/dev/null"
 printf '%s' "$REGISTRY_TOKEN" | remote "sudo -n docker --config '$remote_dir' login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
 unset REGISTRY_TOKEN
@@ -67,9 +77,9 @@ unset REGISTRY_TOKEN
 # Resolve the env file and both bind mounts relative to the persistent directory.
 compose="sudo -n env DEPLOY_IMAGE='$DEPLOY_IMAGE' docker --config '$remote_dir' compose --project-directory '$base' -p gold-monitor -f '$stage'"
 echo "Validating Compose configuration"
-remote "$compose config --quiet"
+remote "$compose config --quiet" || { echo "::error::Cannot validate remote Compose configuration."; exit 1; }
 echo "Pulling verified image"
-remote "$compose pull gold-monitor"
+remote "$compose pull gold-monitor" || { echo "::error::Cannot pull the release image on the server."; exit 1; }
 echo "Updating gold-monitor and waiting for process health"
-remote "$compose up -d --no-deps --wait --wait-timeout 120 gold-monitor"
+remote "$compose up -d --no-deps --wait --wait-timeout 120 gold-monitor" || { echo "::error::Service did not reach a healthy state."; exit 1; }
 remote "sudo -n install -m 600 '$stage' '$base/compose.yml'"

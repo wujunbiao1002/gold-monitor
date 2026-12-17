@@ -60,7 +60,7 @@ jobs:
           if [[ -z $DEPLOY_KEY ]]; then
             echo "::notice::Deployment key is not configured. Skipping publishing and SSH deployment."
           else
-            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/runtime" >> "$GITHUB_OUTPUT"
           fi
       - name: Build and verify the runtime image
         if: steps.target.outputs.image != ''
@@ -84,18 +84,8 @@ jobs:
           set -euo pipefail
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
-          source="$IMAGE:$GITHUB_SHA"
-          if ! docker push "$source" 2>&1 | tee "$RUNNER_TEMP/push.log"; then
-            if ! grep -Eiq 'denied|permission|forbidden|403' "$RUNNER_TEMP/push.log"; then
-              echo "::error::Cannot publish the image to GHCR."
-              exit 1
-            fi
-            echo "::warning::The existing GHCR package denied access. Publishing to the standalone runtime package."
-            IMAGE="$IMAGE/runtime"
-            docker tag "$source" "$IMAGE:$GITHUB_SHA"
-            docker push "$IMAGE:$GITHUB_SHA"
-          fi
-          docker tag "$source" "$IMAGE:latest"
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:latest"
           echo "image=$IMAGE:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Update the service over SSH
