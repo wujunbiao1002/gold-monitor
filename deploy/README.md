@@ -9,7 +9,7 @@
 1. 确认原流水线已停止发布这个服务，检查现用镜像标签、Compose 项目名、数据挂载和环境文件。备份配置与数据库，记录可回退的 SHA。
 2. 将 `DEPLOY_SERVER_PATH` 设为原服务目录的绝对路径，工作流会使用该目录下的 `.env`、`data/`、`logs/` 和 `compose.yml`。只有两处都未配置时，脚本才从现有同名 Compose 容器的标签读取工作目录。旧实例若由脚本、systemd 或其他 Compose 项目管理，请先停掉旧实例，确认不会自动重启，再交给新项目，避免双发通知。切勿同时启动两个实例写同一 SQLite 文件。
 3. 若需要移动数据，停止服务后复制整个 `data/` 目录，包括可能存在的 SQLite WAL 和 SHM 文件。确认权限及 `SQLITE_PATH` 指向原数据库，保留历史报价、上次成功通知的基准与冷却状态。
-4. 在新仓库单独设置下表的 Secrets。若无法发布镜像，检查 `runtime` 包设置中的 **Manage Actions access**，确认当前仓库有写权限。先验证新仓库能发布和拉取，再移除不再需要的旧授权。保留旧版本镜像供回退。
+4. 在新仓库按下表配置部署参数。若无法发布镜像，检查 `runtime` 包设置中的 **Manage Actions access**，确认当前仓库有写权限。先验证新仓库能发布和拉取，再移除不再需要的旧授权。保留旧版本镜像供回退。
 
 ## 首次安装
 
@@ -23,14 +23,14 @@ SQLITE_PATH=data/gold_monitor.db
 LOG_PATH=logs/gold-monitor.log
 ```
 
-在新仓库 Settings → Secrets and variables → Actions 中配置下表。主机、端口、用户名和部署目录均可任选 Repository secrets 或 Repository variables 其中一处填写。两处都有非空值时优先使用 Secret。
+在新仓库 Settings → Secrets and variables → Actions 中配置下表。六项配置均支持 Repository secrets 和 Repository variables，同名 Secret 为空或缺失时才读取 Variable。请将真实部署私钥保存在 Secrets 中。Variables 缺少 Secret 的保密和日志遮蔽保护，其他工作流也可能读取它们。
 
 | 配置项 | GitHub 存放位置 | 内容 |
 | --- | --- | --- |
 | `DEPLOY_SERVER_HOST` | Variables 或 Secrets | SSH 主机名或地址，省略协议和端口 |
 | `DEPLOY_SERVER_PORT` | Variables 或 Secrets | 可选，默认 22 |
 | `DEPLOY_SERVER_USER` | Variables 或 Secrets | SSH 部署用户 |
-| `DEPLOY_SERVER_SSH_SECRET_KEY` | Secrets | 专用部署私钥，包含首尾行和换行 |
+| `DEPLOY_SERVER_SSH_SECRET_KEY` | 推荐 Secrets，兼容同名 Variable | 完整的多行部署私钥，保留首尾行和换行。两处都为空时仅执行检查，跳过镜像发布和 SSH 部署 |
 | `DEPLOY_SERVER_KNOWN_HOSTS` | 推荐 Secrets，兼容同名 Variable | 已核实的服务器主机公钥（.pub）或 OpenSSH known_hosts 条目 |
 | `DEPLOY_SERVER_PATH` | Secrets 或 Variables | 首次安装必填。填写包含 `.env` 的服务目录绝对路径，可用字母、数字、点、下划线、短横线和斜杠。配置的路径无效或 `.env` 不可读时停止部署 |
 

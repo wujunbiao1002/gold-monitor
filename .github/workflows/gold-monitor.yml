@@ -59,9 +59,9 @@ jobs:
       - name: Detect configured deployment
         id: target
         env:
-          DEPLOY_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY }}
+          HAS_DEPLOY_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY != '' || vars.DEPLOY_SERVER_SSH_SECRET_KEY != '' }}
         run: |
-          if [[ -z $DEPLOY_KEY ]]; then
+          if [[ "$HAS_DEPLOY_KEY" != 'true' ]]; then
             echo "::notice::Deployment key is not configured. Skipping publishing and SSH deployment."
           else
             echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/runtime" >> "$GITHUB_OUTPUT"
@@ -108,5 +108,5 @@ jobs:
       DEPLOY_SERVER_PORT: ${{ secrets.DEPLOY_SERVER_PORT || vars.DEPLOY_SERVER_PORT || '22' }}
       DEPLOY_SERVER_USER: ${{ secrets.DEPLOY_SERVER_USER || vars.DEPLOY_SERVER_USER }}
       DEPLOY_SERVER_PATH: ${{ secrets.DEPLOY_SERVER_PATH || vars.DEPLOY_SERVER_PATH }}
-      DEPLOY_SERVER_SSH_SECRET_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY }}
+      DEPLOY_SERVER_SSH_SECRET_KEY: ${{ secrets.DEPLOY_SERVER_SSH_SECRET_KEY || vars.DEPLOY_SERVER_SSH_SECRET_KEY }}
       DEPLOY_SERVER_KNOWN_HOSTS: ${{ secrets.DEPLOY_SERVER_KNOWN_HOSTS || vars.DEPLOY_SERVER_KNOWN_HOSTS }}
